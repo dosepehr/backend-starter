@@ -1,19 +1,22 @@
-import { Controller, Get, UseFilters } from '@nestjs/common';
-import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { Controller, Get } from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  DiskHealthIndicator,
   HealthCheck,
   HealthCheckService,
-  HealthCheckResult,
-  TypeOrmHealthIndicator,
   MemoryHealthIndicator,
-  DiskHealthIndicator,
+  TypeOrmHealthIndicator,
 } from '@nestjs/terminus';
 import { SkipThrottle } from '@nestjs/throttler';
+import { Public } from '@/modules/auth/decorators/public.decorator';
 import { RedisHealthIndicator } from './redis.health';
 
+const MAX_HEAP_BYTES = 300 * 1024 * 1024;
+
 @ApiTags('Health')
+@Public()
 @SkipThrottle()
-@Controller({ path: 'health', version: '1' })
+@Controller('health')
 export class HealthController {
   constructor(
     private readonly health: HealthCheckService,
@@ -25,17 +28,15 @@ export class HealthController {
 
   @Get()
   @HealthCheck()
-  @ApiOperation({ summary: 'Check service health status' })
-  async check(): Promise<Partial<HealthCheckResult>> {
-    const result = await this.health.check([
+  @ApiOperation({ summary: 'Check database, Redis, memory and disk' })
+  async check() {
+    const { details: _details, ...result } = await this.health.check([
       () => this.db.pingCheck('database'),
-      () => this.memory.checkHeap('memory_heap', 300 * 1024 * 1024),
+      () => this.redis.isHealthy('redis'),
+      () => this.memory.checkHeap('memory_heap', MAX_HEAP_BYTES),
       () =>
         this.disk.checkStorage('disk', { path: '/', thresholdPercent: 0.9 }),
-      () => this.redis.isHealthy('redis'),
     ]);
-
-    const { details, ...cleaned } = result;
-    return cleaned;
+    return result;
   }
 }

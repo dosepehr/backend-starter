@@ -1,6 +1,7 @@
-import { Injectable, Inject, type LoggerService } from '@nestjs/common';
+import { Inject, Injectable, type LoggerService } from '@nestjs/common';
 import { WINSTON_MODULE_NEST_PROVIDER } from 'nest-winston';
 
+/** Injectable Winston-backed logger. `context` is printed as `[Context]`. */
 @Injectable()
 export class AppLogger implements LoggerService {
   constructor(

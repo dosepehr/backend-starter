@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { HealthIndicatorResult, HealthIndicatorService } from '@nestjs/terminus';
-import { CacheService } from 'utils/cache/cache.service';
+import {
+  HealthIndicatorResult,
+  HealthIndicatorService,
+} from '@nestjs/terminus';
+import { CacheService } from '@/infrastructure/cache/cache.service';
 
 @Injectable()
 export class RedisHealthIndicator {
@@ -15,8 +18,10 @@ export class RedisHealthIndicator {
     try {
       await this.cacheService.ping();
       return indicator.up();
-    } catch (err) {
-      return indicator.down({ message: err.message });
+    } catch (err: unknown) {
+      return indicator.down({
+        message: err instanceof Error ? err.message : 'Redis unreachable',
+      });
     }
   }
 }
