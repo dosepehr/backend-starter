@@ -1,3 +1,10 @@
+export interface UploadRules {
+  /** e.g. ['image/jpeg', 'image/png']; must be keys of SAFE_EXTENSIONS. */
+  allowedMimes: string[];
+  /** Bytes. */
+  maxSize: number;
+}
+
 export interface ResizeOptions {
   width?: number;
   height?: number;
@@ -9,10 +16,7 @@ export interface ConvertOptions {
   quality?: number;
 }
 
-export interface UploadOptions {
-  allowedMimes: string[];
-  maxSize: number;
-  destination: string;
+export interface UploadOptions extends UploadRules {
   resize?: ResizeOptions;
   convert?: ConvertOptions;
 }

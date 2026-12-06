@@ -1,19 +1,23 @@
 import {
   BadRequestException,
   Injectable,
-  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { File } from './entities/file.entity';
-import { UploadOptions } from 'utils/interfaces/upload-options.interface';
-
+import { unlink, writeFile } from 'fs/promises';
+import { relative, resolve, sep } from 'path';
 import sharp from 'sharp';
-import * as fs from 'fs/promises';
-import { join } from 'path';
-import { AppLogger } from 'utils/common/logger/logger.service';
+import { Repository } from 'typeorm';
+import { AppLogger } from '@/infrastructure/logger/app-logger.service';
+import { File } from './entities/file.entity';
+import { UPLOADS_ROOT } from './file-storage';
+import { UploadOptions } from './interfaces/upload-options.interface';
 
+/**
+ * Records files that multer has already written to disk (see `uploadTo()`),
+ * optionally resizing/converting images first. On error,
+ * CleanupUploadsInterceptor deletes the files of the failed request.
+ */
 @Injectable()
 export class FileService {
   constructor(
@@ -32,59 +36,36 @@ export class FileService {
       await this.process(file, options);
     }
 
-    try {
-      const entity = this.fileRepository.create({
-        url: `/${file.path.replace(/\\/g, '/')}`,
-      });
-      return await this.fileRepository.save(entity);
-    } catch {
-      throw new InternalServerErrorException('Failed to save file metadata');
-    }
+    const url = `/${relative(process.cwd(), file.path).split(sep).join('/')}`;
+    return this.fileRepository.save(this.fileRepository.create({ url }));
   }
 
-  async uploadMany(
+  uploadMany(
     files: Express.Multer.File[],
     options: UploadOptions,
   ): Promise<File[]> {
     return Promise.all(files.map((file) => this.upload(file, options)));
   }
 
-  private async process(
-    file: Express.Multer.File,
-    options: UploadOptions,
-  ): Promise<void> {
-    let pipeline = sharp(file.path);
+  async delete(id: number): Promise<void> {
+    const file = await this.fileRepository.findOne({ where: { id } });
+    if (!file) throw new NotFoundException(`File with ID ${id} not found`);
 
-    if (options.resize) {
-      pipeline = pipeline.resize(options.resize.width, options.resize.height, {
-        fit: options.resize.fit ?? 'cover',
-      });
+    const path = resolve(process.cwd(), `.${file.url}`);
+    // Never delete outside the uploads folder, whatever the stored URL says.
+    if (path.startsWith(UPLOADS_ROOT + sep)) {
+      await unlink(path).catch((error: unknown) =>
+        this.logger.warn(
+          `Could not delete ${path}: ${error instanceof Error ? error.message : String(error)}`,
+          FileService.name,
+        ),
+      );
     }
 
-    if (options.convert) {
-      const { format, quality } = options.convert;
-      pipeline = pipeline[format]({ quality: quality ?? 80 });
-    }
-
-    const buffer = await pipeline.toBuffer();
-
-    if (options.convert) {
-      const oldPath = file.path;
-      const newPath = oldPath.replace(/\.[^.]+$/, `.${options.convert.format}`);
-
-      await fs.writeFile(newPath, buffer);
-      file.path = newPath;
-
-      try {
-        await fs.unlink(oldPath);
-      } catch (error) {
-        this.logger.warn(`Failed to delete old file: ${oldPath}`);
-      }
-    } else {
-      await fs.writeFile(file.path, buffer);
-    }
+    await this.fileRepository.remove(file);
   }
 
+  /** Repeats the multer checks, for files that did not come through uploadTo(). */
   private validate(file: Express.Multer.File, options: UploadOptions): void {
     if (!options.allowedMimes.includes(file.mimetype)) {
       throw new BadRequestException(
@@ -98,20 +79,37 @@ export class FileService {
     }
   }
 
-  async delete(id: number): Promise<void> {
-    const file = await this.fileRepository.findOne({ where: { id } });
+  private async process(
+    file: Express.Multer.File,
+    options: UploadOptions,
+  ): Promise<void> {
+    let pipeline = sharp(file.path);
 
-    if (!file) {
-      throw new NotFoundException(`File with ID ${id} not found`);
+    if (options.resize) {
+      const { width, height, fit = 'cover' } = options.resize;
+      pipeline = pipeline.resize(width, height, { fit });
+    }
+    if (options.convert) {
+      const { format, quality = 80 } = options.convert;
+      pipeline = pipeline.toFormat(format, { quality });
     }
 
-    const filePath = join(process.cwd(), file.url);
-    try {
-      await fs.unlink(filePath);
-    } catch (error) {
-      this.logger.error(`Failed to delete physical file: ${filePath}`, error);
+    // Also fails here (→ 400 via the caller) when the bytes are not an image.
+    const buffer = await pipeline.toBuffer().catch(() => {
+      throw new BadRequestException('File is not a valid image');
+    });
+
+    if (!options.convert) {
+      await writeFile(file.path, buffer);
+      return;
     }
 
-    await this.fileRepository.remove(file);
+    const originalPath = file.path;
+    file.path = originalPath.replace(
+      /(\.[^./\\]+)?$/,
+      `.${options.convert.format}`,
+    );
+    await writeFile(file.path, buffer);
+    if (file.path !== originalPath) await unlink(originalPath);
   }
 }
