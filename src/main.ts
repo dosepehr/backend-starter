@@ -1,138 +1,46 @@
-import { NestFactory, Reflector } from '@nestjs/core';
-import { AppModule } from './app.module';
-import { NestExpressApplication } from '@nestjs/platform-express';
-import { SwaggerModule } from '@nestjs/swagger';
-import { swaggerConfig } from 'config/swagger.config';
-import {
-  BadRequestException,
-  ValidationPipe,
-  VersioningType,
-} from '@nestjs/common';
-import { ResponseInterceptor } from 'utils/interceptors/response.interceptor';
-import { HttpExceptionFilter } from 'utils/filters/http-exception.filter';
-import { WINSTON_MODULE_NEST_PROVIDER } from 'nest-winston';
-import { AppLogger } from 'utils/common/logger/logger.service';
-import { LoggingInterceptor } from 'utils/common/logger/logger.interceptor';
-import helmet from 'helmet';
-import compression from 'compression';
+import { VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { TimeoutInterceptor } from 'utils/interceptors/timeout.interceptor';
-import { join } from 'path';
-import * as express from 'express';
-import { CleanupFilesOnErrorInterceptor } from 'utils/interceptors/cleanup-files-on-error.interceptor';
+import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import { WINSTON_MODULE_NEST_PROVIDER } from 'nest-winston';
+import { AppModule } from './app.module';
+import type { Env } from './config/env.validation';
+import { configureHttp } from './config/http.config';
+import { setupSwagger, SWAGGER_PATH } from './config/swagger.config';
+import { ADMIN_ROOT_PATH } from './infrastructure/admin/admin.module';
+import { AppLogger } from './infrastructure/logger/app-logger.service';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
   });
-  app.use('/uploads', express.static(join(process.cwd(), 'uploads')));
-
-  const configService = app.get(ConfigService);
-
-  // Logger
   app.useLogger(app.get(WINSTON_MODULE_NEST_PROVIDER));
-  const appLogger = app.get(AppLogger);
 
-  // Security
-  app.use(
-    helmet({
-      contentSecurityPolicy: {
-        directives: {
-          defaultSrc: [`'self'`],
-          styleSrc: [`'self'`, `'unsafe-inline'`],
-          scriptSrc: [`'self'`, `https: 'unsafe-inline'`],
-          imgSrc: [`'self'`, 'data:', 'validator.swagger.io'],
-          connectSrc: [`'self'`],
-        },
-      },
-      crossOriginResourcePolicy: { policy: 'cross-origin' },
-    }),
-  );
+  const config = app.get<ConfigService<Env, true>>(ConfigService);
+  configureHttp(app, config);
 
-  // Cors
-  app.enableCors({
-    origin: configService.get<string>('CORS_ORIGIN', '*'),
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-ID'],
-    exposedHeaders: ['X-Request-ID'],
-    credentials: true,
-  });
-  // Compression
-  app.use(compression());
-
-  // Global Pipes / Filters / Interceptors
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: false,
-      transform: true,
-      exceptionFactory: (errors) => {
-        const result = errors.reduce(
-          (acc, error) => {
-            acc[error.property] = Object.values(error.constraints ?? {});
-            return acc;
-          },
-          {} as Record<string, string[]>,
-        );
-        return new BadRequestException({
-          message: 'Validation failed',
-          errors: result,
-        });
-      },
-    }),
-  );
-
-  const reflector = app.get(Reflector);
-
-  // Log every request/response and format all outgoing responses
-
-  app.useGlobalInterceptors(
-    new LoggingInterceptor(appLogger),
-    new TimeoutInterceptor(reflector, 30_000),
-    new CleanupFilesOnErrorInterceptor(),
-    new ResponseInterceptor(reflector),
-  );
-
-  // Catch and format all thrown exceptions into a standard error shape
-  app.useGlobalFilters(new HttpExceptionFilter(appLogger));
-
-  // Versioning
-  app.enableVersioning({
-    type: VersioningType.URI,
-    defaultVersion: '1',
-  });
-
+  // Routes live under /api/v1/… (URI versioning, default version 1).
   app.setGlobalPrefix('api');
+  app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
 
-  // Swagger
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
+  const swaggerEnabled = config.get('SWAGGER_ENABLED', { infer: true });
+  if (swaggerEnabled) setupSwagger(app);
 
-  document.security = [
-    {
-      'access-token': [],
-    },
-  ];
-
-  // Setup Swagger UI with better options
-  SwaggerModule.setup('docs', app, document, {
-    swaggerOptions: {
-      persistAuthorization: true,
-    },
-    customSiteTitle: 'Nest Starter API Docs',
-  });
-
-  // Graceful Shutdown
   app.enableShutdownHooks();
 
-  // Start
-  const PORT = configService.get('PORT', '3000');
-  const ENV = configService.get('NODE_ENV', 'development');
+  const port = config.get('PORT', { infer: true });
+  await app.listen(port);
 
-  await app.listen(PORT);
-
-  appLogger.log(`Environment : ${ENV}`, 'Bootstrap');
-  appLogger.log(`App         : http://localhost:${PORT}`, 'Bootstrap');
-  appLogger.log(`Swagger     : http://localhost:${PORT}/docs`, 'Bootstrap');
+  const logger = app.get(AppLogger);
+  const url = `http://localhost:${port}`;
+  logger.log(
+    `Environment : ${config.get('NODE_ENV', { infer: true })}`,
+    'Bootstrap',
+  );
+  logger.log(`API         : ${url}/api/v1`, 'Bootstrap');
+  logger.log(`Admin       : ${url}${ADMIN_ROOT_PATH}`, 'Bootstrap');
+  if (swaggerEnabled)
+    logger.log(`Swagger     : ${url}/${SWAGGER_PATH}`, 'Bootstrap');
 }
 
-bootstrap();
+void bootstrap();
