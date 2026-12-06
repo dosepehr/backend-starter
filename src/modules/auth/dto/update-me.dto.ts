@@ -1,34 +1,34 @@
-import { IsEmail, IsOptional, IsString, MaxLength, MinLength, ValidateIf } from 'class-validator';
-import { IsStrongPassword } from 'utils/decorators/is-strong-password.decorator';
-import { IsEqualTo } from 'utils/decorators/is-equal-to.decorator';
+import { IsString } from 'class-validator';
+import { IsEqualTo } from '@/common/validators/is-equal-to.validator';
+import {
+  IsExistingPassword,
+  IsEmailAddress,
+  IsNewPassword,
+  IsUsername,
+} from './auth-fields.decorator';
 
+const changingPassword = (dto: UpdateMeDto) => dto.newPassword !== undefined;
+
+/** Every field is optional; `email: null` clears the email. */
 export class UpdateMeDto {
-  @IsOptional()
-  @IsString()
-  @MinLength(4)
-  @MaxLength(20)
+  @IsUsername({ optional: true })
   name?: string;
 
-  @IsOptional()
-  @IsEmail()
-  @MaxLength(100)
-  email?: string;
+  @IsEmailAddress({ optional: true })
+  email?: string | null;
 
-  @IsOptional()
-  @IsString()
-  @MinLength(8)
-  @MaxLength(32)
+  /** Required when `newPassword` is sent. */
+  @IsExistingPassword({ optional: true })
+  @IsString({ validateIf: changingPassword })
   oldPassword?: string;
 
-  @IsOptional()
-  @IsString()
-  @MinLength(8)
-  @MaxLength(32)
-  @IsStrongPassword()
+  @IsNewPassword({ optional: true })
   newPassword?: string;
 
-  @ValidateIf((o: UpdateMeDto) => !!o.newPassword)
-  @IsString()
-  @IsEqualTo('newPassword', { message: 'Passwords do not match' })
+  /** Required when `newPassword` is sent; must match it. */
+  @IsEqualTo('newPassword', {
+    message: 'Passwords do not match',
+    validateIf: changingPassword,
+  })
   rePassword?: string;
 }

@@ -1,11 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsIn, IsNotEmpty, IsString } from 'class-validator';
+import { IsIn } from 'class-validator';
 import { MobileDto } from './mobile.dto';
 
+const RESENDABLE = ['login', 'signup'] as const;
+
 export class ResendOtpDto extends MobileDto {
-  @ApiProperty({ example: 'login', enum: ['login', 'signup'] })
-  @IsString()
-  @IsNotEmpty()
-  @IsIn(['login', 'signup'])
-  type: 'login' | 'signup';
+  @ApiProperty({ enum: RESENDABLE, example: 'login' })
+  @IsIn(RESENDABLE)
+  type: (typeof RESENDABLE)[number];
 }

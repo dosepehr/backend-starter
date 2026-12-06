@@ -6,64 +6,48 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
-  Req,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { type Request } from 'express';
-import { AuthService } from './auth.service';
-import { type RequestContext } from './session.service';
-import { LoginDto } from './dto/login.dto';
-import { RefreshTokenDto } from './dto/refresh-token.dto';
-import { CurrentUser } from 'utils/decorators/current-user.decorator';
-import { CurrentAccessToken } from 'utils/decorators/current-access-token.decorator';
-import { type AuthenticatedUser } from 'utils/interfaces/jwt-payload.interface';
-import { DocsResponse } from 'utils/decorators/docs-response.decorator';
-import { DocsErrors } from 'utils/decorators/docs-errors.decorator';
+import { ApiTags } from '@nestjs/swagger';
+import { ClientInfo } from '@/common/decorators/client-info.decorator';
+import { DocsErrors } from '@/common/decorators/docs-errors.decorator';
+import { DocsResponse } from '@/common/decorators/docs-response.decorator';
 import { User } from '../users/entities/user.entity';
-import { TokenResponseDto } from './dto/token-response.dto';
-import { Public } from 'utils/decorators/public.decorator';
-import { VerifyOtpLoginDto } from './dto/verify-otp-login.dto';
-import { Roles } from 'utils/decorators/roles.decorator';
-import { UserRole } from '../users/enums/user-role.enum';
-import { UpdateMeDto } from './dto/update-me.dto';
-import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { CurrentUser } from './decorators/current-user.decorator';
+import { Public } from './decorators/public.decorator';
+import {
+  CheckMobileResponseDto,
+  OtpSentResponseDto,
+  SessionResponseDto,
+  TokenResponseDto,
+} from './dto/auth-responses.dto';
+import { LoginDto } from './dto/login.dto';
+import { MobileDto } from './dto/mobile.dto';
+import { RefreshTokenDto } from './dto/refresh-token.dto';
+import { ResendOtpDto } from './dto/resend-otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { SignupDetailsDto } from './dto/signup-details.dto';
-import { CompleteSignupDto } from './dto/complete-signup.dto';
-import { CheckMobileDto } from './dto/check-mobile.dto';
-import { ResendOtpDto } from './dto/resend-otp.dto';
+import { UpdateMeDto } from './dto/update-me.dto';
+import { VerifyOtpDto } from './dto/verify-otp.dto';
+import { type AuthenticatedUser } from './interfaces/authenticated-user.interface';
+import { AuthService } from './services/auth.service';
 
 @ApiTags('Auth')
-@ApiBearerAuth('access-token')
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
-  private getRequestContext(req: Request): RequestContext {
-    return {
-      ip: req.ip ?? 'unknown',
-      userAgent: req.headers['user-agent'] ?? 'unknown',
-    };
-  }
+  // Login
 
   @Public()
   @Post('check-mobile')
   @HttpCode(HttpStatus.OK)
-  @DocsResponse('Mobile checked successfully')
+  @DocsResponse('Mobile checked successfully', CheckMobileResponseDto)
   @DocsErrors(400, 429)
-  checkMobile(@Body() dto: CheckMobileDto) {
+  checkMobile(@Body() dto: MobileDto) {
     return this.authService.checkMobile(dto.mobile);
-  }
-
-  @Public()
-  @Post('otp/resend')
-  @HttpCode(HttpStatus.OK)
-  @DocsResponse('OTP resent successfully')
-  @DocsErrors(400, 404, 429)
-  resendOtp(@Body() dto: ResendOtpDto) {
-    return this.authService.resendOtp(dto.mobile, dto.type);
   }
 
   @Public()
@@ -71,30 +55,37 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @DocsResponse('Logged in successfully', TokenResponseDto)
   @DocsErrors(400, 401, 429)
-  login(@Body() dto: LoginDto, @Req() req: Request) {
-    return this.authService.login(dto, this.getRequestContext(req));
+  login(@Body() dto: LoginDto, @ClientInfo() client: ClientInfo) {
+    return this.authService.login(dto, client);
   }
 
   @Public()
   @Post('login/otp/verify')
   @HttpCode(HttpStatus.OK)
   @DocsResponse('OTP verified, logged in successfully', TokenResponseDto)
-  @DocsErrors(400, 401, 404)
-  verifyOtpLogin(@Body() dto: VerifyOtpLoginDto, @Req() req: Request) {
-    return this.authService.verifyOtpLogin(
-      dto.mobile,
-      dto.otp,
-      this.getRequestContext(req),
-    );
+  @DocsErrors(400, 401, 404, 429)
+  verifyOtpLogin(@Body() dto: VerifyOtpDto, @ClientInfo() client: ClientInfo) {
+    return this.authService.loginWithOtp(dto, client);
   }
+
+  @Public()
+  @Post('otp/resend')
+  @HttpCode(HttpStatus.OK)
+  @DocsResponse('OTP resent successfully', OtpSentResponseDto)
+  @DocsErrors(400, 404, 409, 429)
+  resendOtp(@Body() dto: ResendOtpDto) {
+    return this.authService.resendOtp(dto.mobile, dto.type);
+  }
+
+  // Signup
 
   @Public()
   @Post('signup/details')
   @HttpCode(HttpStatus.OK)
-  @DocsResponse('Signup details saved, OTP sent')
+  @DocsResponse('Signup details saved, OTP sent', OtpSentResponseDto)
   @DocsErrors(400, 409, 429)
   saveSignupDetails(@Body() dto: SignupDetailsDto) {
-    return this.authService.saveSignupDetails(dto);
+    return this.authService.startSignup(dto);
   }
 
   @Public()
@@ -103,68 +94,74 @@ export class AuthController {
   @DocsResponse('Account created successfully', TokenResponseDto, {
     status: 201,
   })
-  @DocsErrors(400, 401, 404, 409)
-  completeSignup(@Body() dto: CompleteSignupDto, @Req() req: Request) {
-    return this.authService.completeSignup(dto, this.getRequestContext(req));
+  @DocsErrors(400, 401, 404, 409, 429)
+  completeSignup(@Body() dto: VerifyOtpDto, @ClientInfo() client: ClientInfo) {
+    return this.authService.completeSignup(dto, client);
   }
+
+  // Tokens and sessions
 
   @Public()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   @DocsResponse('Tokens refreshed successfully', TokenResponseDto)
   @DocsErrors(400, 401)
-  refresh(@Body() dto: RefreshTokenDto, @Req() req: Request) {
-    return this.authService.refresh(
-      dto.refreshToken,
-      this.getRequestContext(req),
-    );
+  refresh(@Body() dto: RefreshTokenDto, @ClientInfo() client: ClientInfo) {
+    return this.authService.refresh(dto.refreshToken, client);
   }
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   @DocsResponse('Logged out successfully')
-  logout(@CurrentAccessToken() accessToken: string, @Body() dto: RefreshTokenDto) {
-    return this.authService.logout(accessToken, dto.refreshToken);
+  @DocsErrors(401)
+  logout(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.logout(user);
   }
 
   @Get('sessions')
-  @DocsResponse('Active sessions retrieved')
+  @DocsResponse('Active sessions retrieved', SessionResponseDto, {
+    isArray: true,
+  })
+  @DocsErrors(401)
   getSessions(@CurrentUser() user: AuthenticatedUser) {
-    return this.authService.getSessions(user.userId);
+    return this.authService.getSessions(user);
   }
 
-  @Delete('sessions/:token')
+  @Delete('sessions/:id')
   @HttpCode(HttpStatus.OK)
   @DocsResponse('Session revoked successfully')
-  @DocsErrors(404)
+  @DocsErrors(400, 401, 404)
   revokeSession(
-    @Param('token') token: string,
+    @Param('id', ParseUUIDPipe) sessionId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.authService.revokeSession(user.userId, token);
+    return this.authService.revokeSession(user, sessionId);
   }
+
+  // Profile
 
   @Get('me')
   @DocsResponse('Profile retrieved successfully', User)
-  @DocsErrors(404)
+  @DocsErrors(401, 404)
   getMe(@CurrentUser() user: AuthenticatedUser) {
-    return this.authService.getMe(user.userId);
+    return this.authService.getMe(user);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.USER)
   @Patch('me')
   @DocsResponse('Profile updated successfully', User)
   @DocsErrors(400, 401, 409)
   updateMe(@Body() dto: UpdateMeDto, @CurrentUser() user: AuthenticatedUser) {
-    return this.authService.updateMe(dto, user.userId);
+    return this.authService.updateMe(user, dto);
   }
+
+  // Password recovery
 
   @Public()
   @Post('password/forgot')
   @HttpCode(HttpStatus.OK)
-  @DocsResponse('Password reset OTP sent successfully')
-  @DocsErrors(404, 429)
-  forgotPassword(@Body() dto: ForgotPasswordDto) {
+  @DocsResponse('Password reset OTP sent successfully', OtpSentResponseDto)
+  @DocsErrors(400, 404, 429)
+  forgotPassword(@Body() dto: MobileDto) {
     return this.authService.forgotPassword(dto.mobile);
   }
 
@@ -172,13 +169,11 @@ export class AuthController {
   @Post('password/reset')
   @HttpCode(HttpStatus.OK)
   @DocsResponse('Password reset successfully', TokenResponseDto)
-  @DocsErrors(401, 404)
-  resetPassword(@Body() dto: ResetPasswordDto, @Req() req: Request) {
-    return this.authService.resetPassword(
-      dto.mobile,
-      dto.otp,
-      dto.newPassword,
-      this.getRequestContext(req),
-    );
+  @DocsErrors(400, 401, 404, 429)
+  resetPassword(
+    @Body() dto: ResetPasswordDto,
+    @ClientInfo() client: ClientInfo,
+  ) {
+    return this.authService.resetPassword(dto, client);
   }
 }

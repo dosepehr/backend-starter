@@ -1,21 +1,30 @@
 import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { AuthService } from './auth.service';
-import { AuthController } from './auth.controller';
-import { OtpService } from './otp.service';
-import { SessionService } from './session.service';
-import { User } from '../users/entities/user.entity';
+import type { Env } from '@/config/env.validation';
 import { UsersModule } from '../users/users.module';
+import { SESSION } from './auth.constants';
+import { AuthController } from './auth.controller';
+import { AuthService } from './services/auth.service';
+import { OtpService } from './services/otp.service';
+import { SessionService } from './services/session.service';
 
 @Module({
   imports: [
     UsersModule,
-    TypeOrmModule.forFeature([User]),
-    JwtModule.register({}),
+    JwtModule.registerAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) => ({
+        secret: config.get('JWT_SECRET', { infer: true }),
+        signOptions: { algorithm: 'HS256', expiresIn: SESSION.accessTokenTtl },
+        verifyOptions: { algorithms: ['HS256'] },
+      }),
+    }),
   ],
   controllers: [AuthController],
   providers: [AuthService, OtpService, SessionService],
-  exports: [JwtModule],
+  // AuthGuard (registered globally in AppModule) needs SessionService;
+  // the admin panel login needs AuthService.
+  exports: [AuthService, SessionService],
 })
 export class AuthModule {}

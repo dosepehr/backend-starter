@@ -1,24 +1,10 @@
-import { IsString, IsNotEmpty, MinLength, Matches } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
-import { IsStrongPassword } from 'utils/decorators/is-strong-password.decorator';
+import { IsNewPassword, IsUsername } from './auth-fields.decorator';
+import { MobileDto } from './mobile.dto';
 
-export class SignupDetailsDto {
-  @ApiProperty({ example: '09123456789' })
-  @IsString()
-  @IsNotEmpty()
-  @Matches(/^09\d{9}$/, { message: 'Invalid mobile number format' })
-  mobile: string;
-
-  @ApiProperty({ example: 'john_doe' })
-  @IsString()
-  @IsNotEmpty()
-  @MinLength(3)
+export class SignupDetailsDto extends MobileDto {
+  @IsUsername()
   name: string;
 
-  @ApiProperty({ example: 'SecurePass123!' })
-  @IsString()
-  @IsNotEmpty()
-  @MinLength(8)
-  @IsStrongPassword()
+  @IsNewPassword()
   password: string;
 }
