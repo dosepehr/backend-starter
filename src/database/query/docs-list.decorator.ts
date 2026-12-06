@@ -1,18 +1,29 @@
 import { applyDecorators, Type } from '@nestjs/common';
-import { ApiExtraModels, ApiOkResponse, getSchemaPath } from '@nestjs/swagger';
+import {
+  ApiExtraModels,
+  ApiOkResponse,
+  ApiQuery,
+  getSchemaPath,
+} from '@nestjs/swagger';
+import { ResponseMessage } from '@/common/decorators/response-message.decorator';
+import { ListQueryDto } from './list-query.dto';
 
-export function ApiPaginated<T>(model: Type<T>) {
+/**
+ * For list endpoints using `@ListQuery()`: sets the runtime message and
+ * documents the list params plus the paginated response.
+ */
+export function DocsList<T>(message: string, model: Type<T>) {
   return applyDecorators(
+    ResponseMessage(message),
+    ApiQuery({ type: ListQueryDto, required: false }),
     ApiExtraModels(model),
     ApiOkResponse({
-      description: 'Paginated response',
+      description: message,
       schema: {
         properties: {
           status: { type: 'boolean', example: true },
-          data: {
-            type: 'array',
-            items: { $ref: getSchemaPath(model) },
-          },
+          message: { type: 'string', example: message },
+          data: { type: 'array', items: { $ref: getSchemaPath(model) } },
           meta: {
             type: 'object',
             properties: {
