@@ -20,7 +20,7 @@ const LIST_PARAMS = new Set([
 ]);
 
 @Injectable()
-class ListQueryPipe implements PipeTransform<Record<string, unknown>> {
+export class ListQueryPipe implements PipeTransform<Record<string, unknown>> {
   private readonly validation = createValidationPipe();
 
   async transform(raw: Record<string, unknown>): Promise<ListQuery> {

@@ -32,6 +32,8 @@ const buildFormat = (withColor: boolean) =>
 
 export const loggerConfig: WinstonModuleOptions = {
   level: process.env.NODE_ENV === 'production' ? 'info' : 'debug',
+  // Keep test runs out of the console and the log files.
+  silent: process.env.NODE_ENV === 'test',
   transports: [
     new transports.Console({ format: buildFormat(true) }),
     new transports.File({
