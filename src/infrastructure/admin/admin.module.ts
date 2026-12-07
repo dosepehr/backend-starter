@@ -1,13 +1,13 @@
-import { HttpException, Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { getDataSourceToken } from '@nestjs/typeorm';
 import { BaseEntity, DataSource } from 'typeorm';
 import type { Env } from '@/config/env.validation';
 import { AuthModule } from '@/modules/auth/auth.module';
 import { AuthService } from '@/modules/auth/services/auth.service';
-import { UserRole } from '@/modules/users/enums/user-role.enum';
+import { adminAuthenticator } from './admin-access';
 import { FileResource } from './resources/file.resource';
-import { UserResource } from './resources/user.resource';
+import { buildUserResource } from './resources/user.resource';
 
 export const ADMIN_ROOT_PATH = '/admin';
 
@@ -18,7 +18,12 @@ const loadAdminJs = Promise.all([
   import('@adminjs/typeorm'),
 ]).then(([{ AdminModule }, { default: AdminJS }, { Database, Resource }]) => {
   AdminJS.registerAdapter({ Database, Resource });
-  return AdminModule;
+
+  const editHandler = AdminJS.ACTIONS.edit.handler;
+  if (typeof editHandler !== 'function') {
+    throw new Error('AdminJS default edit handler not found');
+  }
+  return { AdminModule, editHandler };
 });
 
 /**
@@ -28,7 +33,7 @@ const loadAdminJs = Promise.all([
  */
 @Module({
   imports: [
-    loadAdminJs.then((AdminJsModule) =>
+    loadAdminJs.then(({ AdminModule: AdminJsModule, editHandler }) =>
       AdminJsModule.createAdminAsync({
         imports: [AuthModule],
         inject: [ConfigService, getDataSourceToken(), AuthService],
@@ -46,7 +51,7 @@ const loadAdminJs = Promise.all([
           return {
             adminJsOptions: {
               rootPath: ADMIN_ROOT_PATH,
-              resources: [UserResource, FileResource],
+              resources: [buildUserResource(editHandler), FileResource],
               branding: {
                 companyName: 'Nest Starter',
                 withMadeWithLove: false,
@@ -54,22 +59,7 @@ const loadAdminJs = Promise.all([
             },
             auth: {
               // AdminJS calls the login field "email"; we use the mobile number.
-              authenticate: async (mobile: string, password: string) => {
-                try {
-                  // Same lockout as the API login.
-                  const user = await authService.validateCredentials(
-                    mobile,
-                    password,
-                  );
-                  return user.role === UserRole.ADMIN
-                    ? { email: user.mobile, role: user.role }
-                    : null;
-                } catch (error: unknown) {
-                  // Wrong credentials or locked: AdminJS shows "invalid credentials".
-                  if (error instanceof HttpException) return null;
-                  throw error;
-                }
-              },
+              authenticate: adminAuthenticator(authService),
               cookieName: 'adminjs',
               cookiePassword: sessionSecret,
             },

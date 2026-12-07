@@ -1,11 +1,16 @@
-import type { ResourceWithOptions } from 'adminjs' with {
-  'resolution-mode': 'import',
-};
+import type {
+  ActionHandler,
+  ActionResponse,
+  ResourceWithOptions,
+} from 'adminjs' with { 'resolution-mode': 'import' };
 import { User } from '@/modules/users/entities/user.entity';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
-import { isAdmin } from '../admin-access';
+import { isAdmin, withAudit } from '../admin-access';
 
-export const UserResource: ResourceWithOptions = {
+/** `editHandler` is AdminJS' default edit handler (ACTIONS.edit.handler). */
+export const buildUserResource = (
+  editHandler: ActionHandler<ActionResponse>,
+): ResourceWithOptions => ({
   resource: User,
   options: {
     navigation: { name: 'Access', icon: 'User' },
@@ -33,7 +38,7 @@ export const UserResource: ResourceWithOptions = {
     actions: {
       list: { isAccessible: isAdmin },
       show: { isAccessible: isAdmin },
-      edit: { isAccessible: isAdmin },
+      edit: { isAccessible: isAdmin, handler: withAudit(editHandler) },
       // Users sign up through the API (a password hash is required);
       // deletion goes through DELETE /api/v1/users/:id (soft delete + audit).
       new: { isAccessible: false },
@@ -41,4 +46,4 @@ export const UserResource: ResourceWithOptions = {
       bulkDelete: { isAccessible: false },
     },
   },
-};
+});
