@@ -4,7 +4,7 @@ app: global
 document_type: documentation-index
 author: dosepehr
 created_at: 2026-12-06
-updated_at: 2026-12-06
+updated_at: 2026-12-07
 reviewed_at: null
 status: active
 version: 1.0
@@ -25,6 +25,6 @@ version: 1.0
 ## Known gaps (flagged, not fabricated)
 
 - Database migrations: none exist; schema changes rely on `DB_SYNCHRONIZE` in development.
-- End-to-end tests against MySQL, and a verification of the response examples in `frontend/*` against a running server (all three are `draft` until then).
+- A line-by-line review of the response examples in `frontend/*` against a running server (they stay `draft` until then).
 - An SMS provider integration guide (`SmsService` is a stub).
 - ADRs for the session redesign (Redis sessions replacing the token blacklist) and the Nest 12 / TypeScript 6 upgrade.

@@ -34,7 +34,17 @@ npm run start:dev
 | `npm run build` / `npm run start:prod` | Compile to `dist/` / run `dist/main.js` |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run lint` / `npm run lint:fix` | ESLint (type-aware) + Prettier |
-| `npm test` | Unit tests (needs a local Redis) |
+| `npm test` | All tests (needs the MySQL and Redis from `.env`) |
+| `npm run test:unit` / `npm run test:e2e` | Unit tests only / end-to-end tests only |
+| `npm run test:cov` | All tests with coverage; fails below the thresholds |
+
+## First admin
+
+Signup only creates `USER`s. Promote an existing user in the database:
+
+```sql
+UPDATE users SET role = 'ADMIN' WHERE mobile = '09120000000';
+```
 
 ## Environment variables
 
@@ -47,6 +57,7 @@ Validated at startup by [src/config/env.validation.ts](src/config/env.validation
 | `TRUST_PROXY` | `0` | Reverse-proxy hops to trust for the client IP |
 | `CORS_ORIGIN` | – | Comma-separated origins, or `*` (then without credentials) |
 | `SWAGGER_ENABLED` | `true` | Serve Swagger at `/docs` |
+| `HEALTH_DISK_THRESHOLD` | `0.9` | `/health` reports the disk down above this used fraction |
 | `DB_HOST` / `DB_PORT` / `DB_USERNAME` / `DB_PASSWORD` / `DB_NAME` | – / `3306` | MySQL connection |
 | `DB_SYNCHRONIZE` | `false` | Sync schema from entities. Development only. |
 | `JWT_SECRET` | – | ≥ 32 characters |
