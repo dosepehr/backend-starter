@@ -83,6 +83,57 @@ describe('buildFilter', () => {
   });
 });
 
+describe('buildFilter operators', () => {
+  it.each([
+    ['$eq', { id: { $eq: '3' } }, 'equal', 3],
+    ['$ne', { id: { $ne: '3' } }, 'not', 3],
+    ['$gt', { id: { $gt: '3' } }, 'moreThan', 3],
+    ['$gte', { id: { $gte: '3' } }, 'moreThanOrEqual', 3],
+    ['$lt', { id: { $lt: '3' } }, 'lessThan', 3],
+    ['$lte', { id: { $lte: '3' } }, 'lessThanOrEqual', 3],
+    ['$in', { id: { $in: '1, 2' } }, 'in', [1, 2]],
+    ['$ilike', { name: { $ilike: 'Jo' } }, 'ilike', '%Jo%'],
+  ])('%s', (_op, filters, type, value) => {
+    const where = buildFilter<Row>(filters, fields).where as Record<
+      string,
+      unknown
+    >;
+    const condition = Object.values(where)[0];
+    if (type === 'equal') {
+      expect(condition).toBe(value);
+    } else {
+      expect(operator(condition).type).toBe(type);
+      expect(operator(condition).value).toEqual(value);
+    }
+  });
+
+  it('nullable=false matches NULL; non-string plain values are rejected', () => {
+    expect(
+      operator(buildFilter<Row>({ deletedAt: 'false' }, fields).where.deletedAt)
+        .type,
+    ).toBe('isNull');
+    expect(() => buildFilter<Row>({ name: 5 }, fields)).toThrow(
+      "Invalid value for 'name'",
+    );
+    expect(() => buildFilter<Row>({ id: { $in: 5 } }, fields)).toThrow(
+      "Invalid value for 'id'",
+    );
+  });
+
+  it('booleans accept false; full ISO dates are kept as given', () => {
+    expect(buildFilter<Row>({ active: 'false' }, fields).where.active).toBe(
+      false,
+    );
+    const where = buildFilter<Row>(
+      { createdAt: '2024-01-02T03:04:05Z' },
+      fields,
+    ).where;
+    expect((where.createdAt as Date).toISOString()).toBe(
+      '2024-01-02T03:04:05.000Z',
+    );
+  });
+});
+
 describe('buildOrder', () => {
   it('parses direction prefixes', () => {
     expect(buildOrder('-createdAt,name', ['createdAt', 'name'])).toEqual({

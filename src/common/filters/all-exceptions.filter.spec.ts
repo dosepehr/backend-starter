@@ -1,6 +1,8 @@
 import {
   ArgumentsHost,
   BadRequestException,
+  HttpException,
+  ServiceUnavailableException,
   NotFoundException,
   ValidationPipe,
 } from '@nestjs/common';
@@ -106,5 +108,67 @@ describe('AllExceptionsFilter', () => {
     expect(res.statusCode).toBe(500);
     expect(JSON.stringify(res.body)).not.toContain('ECONNREFUSED');
     expect(res.body).toMatchObject({ message: 'Internal server error' });
+  });
+
+  it('returns the Terminus body for a failed health check, without details', () => {
+    const res = run(
+      new ServiceUnavailableException({
+        status: 'error',
+        info: { database: { status: 'up' } },
+        error: { redis: { status: 'down' } },
+        details: { database: { status: 'up' }, redis: { status: 'down' } },
+      }),
+    );
+    expect(res.statusCode).toBe(503);
+    expect(res.body).toEqual({
+      status: 'error',
+      info: { database: { status: 'up' } },
+      error: { redis: { status: 'down' } },
+      requestId: 'req-1',
+    });
+  });
+
+  it('a 503 that is not a health check uses the normal envelope', () => {
+    expect(run(new ServiceUnavailableException('Down')).body).toMatchObject({
+      status: false,
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Down',
+    });
+  });
+
+  it('joins array messages and copes with non-Error throws', () => {
+    expect(run(new BadRequestException(['a', 'b'])).body).toMatchObject({
+      message: 'a; b',
+    });
+    expect(run('a string was thrown').body).toMatchObject({
+      code: 'INTERNAL_SERVER_ERROR',
+    });
+  });
+
+  it('falls back to the exception message when the body has none', () => {
+    expect(run(new HttpException({}, 418)).body).toMatchObject({
+      code: 'I_AM_A_TEAPOT',
+    });
+  });
+
+  it('logs 5xx with the stack, and records every error for the access log', () => {
+    const error = jest.spyOn(silentLogger, 'error');
+    const res = run(new Error('db down'));
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining('db down'),
+      expect.stringContaining('Error: db down'),
+      'AllExceptionsFilter',
+    );
+    expect(res.locals.errorMessage).toBe('Internal server error');
+  });
+
+  it('maps unknown database errors to a generic 500', () => {
+    const error = new QueryFailedError('SELECT', [], {
+      code: 'ER_WEIRD',
+    } as unknown as Error);
+    expect(run(error)).toMatchObject({
+      statusCode: 500,
+      body: { message: 'Internal server error' },
+    });
   });
 });

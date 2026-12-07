@@ -147,4 +147,48 @@ describe('SessionService (Redis)', () => {
       UnauthorizedException,
     );
   });
+
+  it('a deleted user can neither refresh nor use an access token', async () => {
+    const user = newUser();
+    const { accessToken, refreshToken } = await sessions.create(
+      user.id,
+      client,
+    );
+    users.delete(user.id);
+
+    await expect(sessions.authenticate(accessToken)).rejects.toMatchObject({
+      errorCode: 'SESSION_REVOKED',
+    });
+    await expect(sessions.refresh(refreshToken, client)).rejects.toMatchObject({
+      errorCode: 'REFRESH_TOKEN_INVALID',
+    });
+  });
+
+  it("revoke() refuses another user's session", async () => {
+    const owner = newUser();
+    const stranger = newUser();
+    const { accessToken } = await sessions.create(owner.id, client);
+    const { sessionId } = await sessions.authenticate(accessToken);
+
+    await expect(sessions.revoke(stranger.id, sessionId)).resolves.toBe(false);
+    await expect(sessions.authenticate(accessToken)).resolves.toBeDefined();
+  });
+
+  it('drops sessions that expired in Redis from the list and the index', async () => {
+    const user = newUser();
+    const kept = await sessions.create(user.id, client);
+    const expired = await sessions.create(user.id, client);
+    const { sessionId: expiredId } = await sessions.authenticate(
+      expired.accessToken,
+    );
+    // Simulates the session key reaching its TTL before the index does.
+    await cache.del(`session:${expiredId}`);
+
+    const { sessionId: keptId } = await sessions.authenticate(kept.accessToken);
+    const list = await sessions.list(user.id, keptId);
+    expect(list.map((s) => s.id)).toEqual([keptId]);
+    await expect(
+      cache.zScore(`user-sessions:${user.id}`, expiredId),
+    ).resolves.toBeNull();
+  });
 });
