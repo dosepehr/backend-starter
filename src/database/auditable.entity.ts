@@ -27,6 +27,17 @@ class AuditUserDto {
   name: string;
 }
 
+/**
+ * Whole-second timestamps on purpose. TypeORM's query builders (used by
+ * update(), softRemove() and save() of an existing row) write a bare
+ * CURRENT_TIMESTAMP, while inserts would use CURRENT_TIMESTAMP(6). Mixing the
+ * two can store an updatedAt earlier than createdAt within the same second.
+ */
+const SECOND_PRECISION = {
+  precision: 0,
+  default: () => 'CURRENT_TIMESTAMP',
+} as const;
+
 /** A nullable "who did it" relation to User, serialised as `{ id, name }`. */
 const AuditUser = (column: string) =>
   applyDecorators(
@@ -41,9 +52,10 @@ const AuditUser = (column: string) =>
   );
 
 /**
- * Base class for entities: id, timestamps, soft delete and an audit trail.
- * `createdBy`/`updatedBy` are filled by AuditSubscriber; `deletedBy`,
- * `recoveredBy` and `recoveredAt` by BaseService.
+ * Base class for every entity: id, timestamps, soft delete and an audit
+ * trail. AuditSubscriber fills createdBy/updatedBy/deletedBy/recoveredBy
+ * and recoveredAt automatically; entities only need to extend this class.
+ * A unit test fails if an entity does not.
  */
 export abstract class AuditableEntity extends BaseEntity {
   @ApiProperty({ example: 1 })
@@ -53,22 +65,22 @@ export abstract class AuditableEntity extends BaseEntity {
 
   @ApiProperty({ example: '2024-01-01T00:00:00.000Z' })
   @Expose()
-  @CreateDateColumn()
+  @CreateDateColumn(SECOND_PRECISION)
   createdAt: Date;
 
   @ApiProperty({ example: '2024-01-01T00:00:00.000Z' })
   @Expose()
-  @UpdateDateColumn()
+  @UpdateDateColumn({ ...SECOND_PRECISION, onUpdate: 'CURRENT_TIMESTAMP' })
   updatedAt: Date;
 
   @ApiPropertyOptional({ example: null, nullable: true })
   @Expose()
-  @DeleteDateColumn()
+  @DeleteDateColumn({ precision: 0 })
   deletedAt: Date | null;
 
   @ApiPropertyOptional({ example: null, nullable: true })
   @Expose()
-  @Column({ type: 'timestamp', nullable: true, default: null })
+  @Column({ type: 'datetime', precision: 0, nullable: true, default: null })
   recoveredAt: Date | null;
 
   @AuditUser('createdBy')
