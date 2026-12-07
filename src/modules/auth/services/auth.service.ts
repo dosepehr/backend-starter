@@ -218,6 +218,7 @@ export class AuthService {
   /** Updates name/email and, when given, the password (other devices are signed out). */
   async updateMe(user: AuthenticatedUser, dto: UpdateMeDto): Promise<User> {
     if (dto.newPassword) {
+      // UpdateMeDto requires oldPassword whenever newPassword is sent.
       await this.changePassword(user, dto.oldPassword ?? '', dto.newPassword);
     }
     return this.usersService.updateProfile(user.id, {

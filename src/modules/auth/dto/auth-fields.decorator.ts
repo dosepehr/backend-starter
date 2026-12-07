@@ -9,24 +9,40 @@ import {
   Matches,
   MaxLength,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 /**
  * Field rules shared by every auth DTO, so signup, login, reset and profile
- * update cannot drift apart. Pass `{ optional: true }` for PATCH-style DTOs.
+ * update cannot drift apart.
  */
 interface FieldOptions {
+  /** May be omitted (PATCH-style DTOs). */
   optional?: boolean;
+  /**
+   * Validated, and required, only when this returns true; skipped otherwise.
+   * (`optional` cannot express this: IsOptional skips every rule, including
+   * conditional ones, whenever the value is missing.)
+   */
+  requiredIf?: Parameters<typeof ValidateIf>[0];
 }
+
+const presence = ({ optional, requiredIf }: FieldOptions) => {
+  if (requiredIf) return [ValidateIf(requiredIf)];
+  return optional ? [IsOptional()] : [];
+};
 
 const field = (
   example: string,
-  { optional = false }: FieldOptions,
+  options: FieldOptions,
   ...rules: PropertyDecorator[]
 ) =>
   applyDecorators(
-    ApiProperty({ example, required: !optional }),
-    ...(optional ? [IsOptional()] : []),
+    ApiProperty({
+      example,
+      required: !options.optional && !options.requiredIf,
+    }),
+    ...presence(options),
     IsString(),
     ...rules,
   );

@@ -1,8 +1,8 @@
-import { IsString } from 'class-validator';
+import { IsString, ValidateIf } from 'class-validator';
 import { IsEqualTo } from '@/common/validators/is-equal-to.validator';
 import {
-  IsExistingPassword,
   IsEmailAddress,
+  IsExistingPassword,
   IsNewPassword,
   IsUsername,
 } from './auth-fields.decorator';
@@ -18,17 +18,15 @@ export class UpdateMeDto {
   email?: string | null;
 
   /** Required when `newPassword` is sent. */
-  @IsExistingPassword({ optional: true })
-  @IsString({ validateIf: changingPassword })
+  @IsExistingPassword({ requiredIf: changingPassword })
   oldPassword?: string;
 
   @IsNewPassword({ optional: true })
   newPassword?: string;
 
   /** Required when `newPassword` is sent; must match it. */
-  @IsEqualTo('newPassword', {
-    message: 'Passwords do not match',
-    validateIf: changingPassword,
-  })
+  @ValidateIf(changingPassword)
+  @IsString()
+  @IsEqualTo('newPassword', { message: 'Passwords do not match' })
   rePassword?: string;
 }
