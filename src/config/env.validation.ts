@@ -24,6 +24,8 @@ export const envSchema = z.object({
   /** Comma-separated allowed origins, or `*` for any origin (without credentials). */
   CORS_ORIGIN: z.string().min(1),
   SWAGGER_ENABLED: flag.default(true),
+  /** /health reports the disk as down above this used fraction (0–1). */
+  HEALTH_DISK_THRESHOLD: z.coerce.number().gt(0).max(1).default(0.9),
 
   DB_HOST: z.string().min(1),
   DB_PORT: port.default(3306),
