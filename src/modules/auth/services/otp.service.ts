@@ -74,10 +74,11 @@ export class OtpService {
 
     if (!safeEqual(stored, code)) throw invalidOtp();
 
-    await this.cache.del(
-      codeKey(purpose, mobile),
-      attemptsKey(purpose, mobile),
-    );
+    // Only the request that actually deletes the code wins, so a code cannot
+    // be used twice by concurrent requests.
+    const consumed = await this.cache.del(codeKey(purpose, mobile));
+    await this.cache.del(attemptsKey(purpose, mobile));
+    if (!consumed) throw invalidOtp();
   }
 }
 

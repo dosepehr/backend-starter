@@ -8,6 +8,15 @@ import Redis from 'ioredis';
 import { AppLogger } from '@/infrastructure/logger/app-logger.service';
 import { REDIS_CONFIG, type RedisConfig } from './cache.config';
 
+// KEYS[1] = key; ARGV = field, expected value, new JSON, ttl seconds.
+const REPLACE_IF_SCRIPT = `
+local raw = redis.call('GET', KEYS[1])
+if not raw then return 0 end
+if cjson.decode(raw)[ARGV[1]] ~= ARGV[2] then return 0 end
+redis.call('SET', KEYS[1], ARGV[3], 'EX', ARGV[4])
+return 1
+`;
+
 /**
  * Thin JSON-aware wrapper around Redis. Every key is automatically prefixed
  * with REDIS_KEY_PREFIX; callers always pass unprefixed keys. TTLs are seconds.
@@ -86,9 +95,10 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async del(...keys: string[]): Promise<void> {
-    if (keys.length === 0) return;
-    await this.client.del(...keys);
+  /** Deletes keys and returns how many existed. */
+  async del(...keys: string[]): Promise<number> {
+    if (keys.length === 0) return 0;
+    return this.client.del(...keys);
   }
 
   async exists(key: string): Promise<boolean> {
@@ -118,6 +128,30 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     const [error, value] = results?.[1] ?? [];
     if (error) throw error;
     return Number(value);
+  }
+
+  /**
+   * Atomically replaces a stored JSON object, but only if its `field` still
+   * equals `expected`. Returns false (and writes nothing) otherwise. Lets
+   * concurrent requests race safely: exactly one of them wins.
+   */
+  async replaceIf(
+    key: string,
+    field: string,
+    expected: string,
+    value: unknown,
+    ttl: number,
+  ): Promise<boolean> {
+    const replaced = await this.client.eval(
+      REPLACE_IF_SCRIPT,
+      1,
+      key,
+      field,
+      expected,
+      JSON.stringify(value),
+      ttl,
+    );
+    return replaced === 1;
   }
 
   /** Returns the cached value, or computes, caches and returns it. */

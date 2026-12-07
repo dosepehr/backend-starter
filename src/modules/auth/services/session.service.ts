@@ -92,12 +92,26 @@ export class SessionService {
     }
 
     const nextSecret = newSecret();
-    await this.save(sessionId, {
+    const next: StoredSession = {
       ...session,
       ...client,
       secretHash: sha256(nextSecret),
       lastUsedAt: Date.now(),
-    });
+    };
+    // Compare-and-swap: of two concurrent refreshes with the same token only
+    // one rotates; the other is a replay and is handled like one.
+    const rotated = await this.cache.replaceIf(
+      sessionKey(sessionId),
+      'secretHash',
+      session.secretHash,
+      next,
+      SESSION.refreshTokenTtl,
+    );
+    if (!rotated) {
+      await this.revokeAll(session.userId);
+      throw invalid;
+    }
+    await this.index(sessionId, next);
 
     return this.issueTokens(session.userId, sessionId, nextSecret);
   }
@@ -165,13 +179,20 @@ export class SessionService {
   }
 
   private async save(sessionId: string, session: StoredSession): Promise<void> {
-    const indexKey = userSessionsKey(session.userId);
-
     await this.cache.set(
       sessionKey(sessionId),
       session,
       SESSION.refreshTokenTtl,
     );
+    await this.index(sessionId, session);
+  }
+
+  /** Records the session in the user's index, scored by last use. */
+  private async index(
+    sessionId: string,
+    session: StoredSession,
+  ): Promise<void> {
+    const indexKey = userSessionsKey(session.userId);
     await this.cache.zAdd(indexKey, session.lastUsedAt, sessionId);
     await this.cache.expire(indexKey, SESSION.refreshTokenTtl);
   }
